@@ -369,7 +369,8 @@
                       </label>
                     </div>
                   </td>
-                  <td class="p-3 text-right">
+                  <td class="p-3 text-right space-x-2">
+                    <button @click="editBusinessTx(tx)" class="text-zinc-400 hover:text-white">수정</button>
                     <button @click="deleteBusinessTx(tx.id)" class="text-rose-500 hover:text-rose-400">삭제</button>
                   </td>
                 </tr>
@@ -1554,6 +1555,59 @@
         </div>
       </div>
 
+      <!-- 사업자 수입·지출 수정 팝업 모달 -->
+      <div v-if="showEditBizTxModal" class="fixed inset-0 bg-black/80 flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+        <div class="bg-white dark:bg-darkCard border border-accent/40 rounded-xl p-4 sm:p-5 max-w-lg w-full space-y-3.5 my-auto shadow-xl">
+          <div class="flex justify-between items-center pb-2 border-b border-zinc-200 dark:border-darkBorder">
+            <h3 class="text-sm font-bold text-accent">✏️ 사업자 장부 수정</h3>
+            <button @click="closeEditBizTxModal()" class="text-zinc-400 hover:text-zinc-200 p-1">✕</button>
+          </div>
+          <form @submit.prevent="saveBusinessTx" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div>
+              <label class="text-[10px] text-zinc-400 block mb-1">구분</label>
+              <select v-model="bizForm.tx_type" class="w-full p-2 rounded bg-zinc-100 dark:bg-[#1a1a1a] border border-zinc-300 dark:border-darkBorder outline-none font-semibold">
+                <option value="expense">지출 (expense)</option>
+                <option value="income">수입 (income)</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] text-zinc-400 block mb-1">분류</label>
+              <select v-model="bizForm.category" class="w-full p-2 rounded bg-zinc-100 dark:bg-[#1a1a1a] border border-zinc-300 dark:border-darkBorder outline-none">
+                <option value="payout_income">성과보상금(수입)</option>
+                <option value="prop_firm_fee">프랍 업체 비용</option>
+                <option value="evaluation_fee">평가 계정 비용</option>
+                <option value="data_platform">데이터/플랫폼 구독료</option>
+                <option value="software">소프트웨어</option>
+                <option value="equipment">장비</option>
+                <option value="telecom">통신비</option>
+                <option value="office">사무 관련 비용</option>
+                <option value="other">기타</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] text-zinc-400 block mb-1">거래일</label>
+              <input type="date" v-model="bizForm.tx_date" @click="$event.target.showPicker?.()" required class="w-full p-2 rounded bg-zinc-100 dark:bg-[#1a1a1a] border border-zinc-300 dark:border-darkBorder outline-none relative">
+            </div>
+            <div>
+              <label class="text-[10px] text-zinc-400 block mb-1">금액 (KRW, ₩)</label>
+              <input type="number" v-model.number="bizForm.amount_krw" required class="w-full p-2 rounded bg-zinc-100 dark:bg-[#1a1a1a] border border-zinc-300 dark:border-darkBorder outline-none font-bold">
+            </div>
+            <div>
+              <label class="text-[10px] text-zinc-400 block mb-1">거래처</label>
+              <input v-model="bizForm.counterparty" class="w-full p-2 rounded bg-zinc-100 dark:bg-[#1a1a1a] border border-zinc-300 dark:border-darkBorder outline-none">
+            </div>
+            <div>
+              <label class="text-[10px] text-zinc-400 block mb-1">메모</label>
+              <input v-model="bizForm.memo" class="w-full p-2 rounded bg-zinc-100 dark:bg-[#1a1a1a] border border-zinc-300 dark:border-darkBorder outline-none">
+            </div>
+            <div class="sm:col-span-2 flex justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-darkBorder">
+              <button type="button" @click="closeEditBizTxModal()" class="px-3 py-1.5 text-xs text-zinc-400">취소</button>
+              <button type="submit" class="px-4 py-1.5 text-xs bg-accent hover:bg-accentHover text-zinc-950 font-bold rounded">저장</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
       <!-- 계정 관리 모달 -->
       <div v-if="showAccountModal" class="fixed inset-0 bg-black/80 flex items-center justify-center p-3 sm:p-4 z-50">
         <div class="bg-white dark:bg-darkCard border border-accent/40 rounded-xl p-4 sm:p-5 max-w-sm w-full space-y-4 shadow-xl">
@@ -1944,6 +1998,7 @@
           const showBreachModal = ref(false);
           const showEditPayoutModal = ref(false);
           const showEditPropAccountModal = ref(false);
+          const showEditBizTxModal = ref(false);
           const breachForm = ref({ id: null, account_name: '', breached_at: new Date().toISOString().slice(0, 10), breach_reason: '일일 손실 한도 초과', breach_notes: '' });
           const editingPropAccountId = ref(null);
           const selectedPreset = ref(null);
@@ -1986,6 +2041,7 @@
 
           // 출금 / 사업자 폼
           const editingPayoutId = ref(null);
+          const editingBizTxId = ref(null);
           const businessFilterMonth = ref(new Date().toISOString().slice(0, 7));
           const createDefaultPayoutForm = () => ({
             prop_firm_id: propFirms.value[0]?.id || '',
@@ -2753,19 +2809,48 @@ notes: encodeNotesWithMeta(pa.rules, editingPropAccountId.value ? parseBreachInf
             return { monthIncome, monthExpense, monthNet: monthIncome - monthExpense, yearNet: yearIncome - yearExpense };
           });
 
+          const resetBizForm = () => {
+            editingBizTxId.value = null;
+            bizForm.value = {
+              tx_type: 'expense',
+              category: 'evaluation_fee',
+              tx_date: new Date().toISOString().slice(0, 10),
+              amount_krw: 0,
+              counterparty: '',
+              memo: ''
+            };
+          };
+          const editBusinessTx = (tx) => {
+            editingBizTxId.value = tx.id;
+            bizForm.value = {
+              tx_type: tx.tx_type || 'expense',
+              category: tx.category || 'evaluation_fee',
+              tx_date: tx.tx_date || new Date().toISOString().slice(0, 10),
+              amount_krw: Number(tx.amount_krw) || 0,
+              counterparty: tx.counterparty || '',
+              memo: tx.memo || ''
+            };
+            showEditBizTxModal.value = true;
+          };
+          const closeEditBizTxModal = () => {
+            showEditBizTxModal.value = false;
+            resetBizForm();
+          };
           const saveBusinessTx = async () => {
-            const { error } = await supabaseClient.from('business_transactions').insert([{
+            const payload = {
               tx_type: bizForm.value.tx_type,
               category: bizForm.value.category,
               tx_date: bizForm.value.tx_date,
               amount_krw: Number(bizForm.value.amount_krw) || 0,
               counterparty: bizForm.value.counterparty || null,
               memo: bizForm.value.memo || null
-            }]);
-            if (error) { alert('장부 등록 실패: ' + error.message); return; }
-            bizForm.value.amount_krw = 0;
-            bizForm.value.counterparty = '';
-            bizForm.value.memo = '';
+            };
+            const { error } = editingBizTxId.value
+              ? await supabaseClient.from('business_transactions').update(payload).eq('id', editingBizTxId.value)
+              : await supabaseClient.from('business_transactions').insert([payload]);
+            if (error) { alert('장부 저장 실패: ' + error.message); return; }
+            resetBizForm();
+            showEditBizTxModal.value = false;
             await fetchFinanceData();
           };
 
@@ -3434,7 +3519,7 @@ notes: encodeNotesWithMeta(pa.rules, editingPropAccountId.value ? parseBreachInf
           return {
             isLoggedIn, authLoading, loginForm, loginError, handleLogin, handleLogout,
             activeTab, theme, setTheme, timeframes, sessionOptions, planPresets, csvMappingFields,
-            showBreachedAccounts, showBreachModal, showEditPayoutModal, showEditPropAccountModal, breachForm, breachedAccountCount, visiblePropAccounts,
+            showBreachedAccounts, showBreachModal, showEditPayoutModal, showEditPropAccountModal, showEditBizTxModal, breachForm, breachedAccountCount, visiblePropAccounts,
             getAccountBreachInfo, openBreachModal, confirmBreachAccount, restoreBreachedAccount, getTradeSession,
             // Prop firms / accounts
             propFirms, propAccounts, firmForm, editingPropAccountId, propAccountForm,
@@ -3453,7 +3538,7 @@ notes: encodeNotesWithMeta(pa.rules, editingPropAccountId.value ? parseBreachInf
             payouts, businessTx, businessDocs, editingPayoutId, businessFilterMonth, payoutForm, bizForm,
             fetchFinanceData, isPayoutLinked, payoutSummary, payoutAccountsForFirm, getPropAccountNumber, formatPayoutRequest, formatPayoutReceived, resetPayoutForm, editPayout, closeEditPayoutModal,
             savePayout, deletePayout, linkPayoutToBusinessIncome, bizCategoryLabel, filteredBusinessTx,
-            businessSummary, saveBusinessTx, deleteBusinessTx, getDocsForTx, uploadBizDocument, openBizDoc,
+            businessSummary, editingBizTxId, editBusinessTx, closeEditBizTxModal, saveBusinessTx, deleteBusinessTx, getDocsForTx, uploadBizDocument, openBizDoc,
             // Journal
             trades, filteredTrades, filters, selectedTradeIds, bulkMoveTarget, bulkMoving,
             isAllFilteredSelected, toggleSelectAllFiltered, executeBulkAccountMove, showArchivedTrades, archivedTradeCount, executeBulkArchive,
